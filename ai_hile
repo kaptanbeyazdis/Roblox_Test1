@@ -1,0 +1,179 @@
+local Players=game:GetService("Players")
+local UIS=game:GetService("UserInputService")
+local RunService=game:GetService("RunService")
+local player=Players.LocalPlayer
+local mouse=player:GetMouse()
+local flying=false
+local flyAttachment,flyVelocity,flyAlign
+local currentVelocity=Vector3.zero
+local spinEnabled=false
+local spinConnection=nil
+local savedAutoRotate=nil
+local marker=nil
+local markerPosition=nil
+local MARKER_NAME="LocalZedReturnMarker"
+local function character()
+ local c=player.Character or player.CharacterAdded:Wait()
+ return c,c:FindFirstChildOfClass("Humanoid"),c:FindFirstChild("HumanoidRootPart")
+end
+local function removeMarker()
+ if marker then marker:Destroy(); marker=nil end
+ markerPosition=nil
+end
+local function stopFly()
+ flying=false
+ if flyVelocity then flyVelocity:Destroy(); flyVelocity=nil end
+ if flyAlign then flyAlign:Destroy(); flyAlign=nil end
+ if flyAttachment then flyAttachment:Destroy(); flyAttachment=nil end
+ currentVelocity=Vector3.zero
+ local _,humanoid=character()
+ if humanoid then humanoid.PlatformStand=false; humanoid:ChangeState(Enum.HumanoidStateType.GettingUp) end
+end
+local function startFly()
+ local _,humanoid,root=character()
+ if not humanoid or not root then return end
+ flying=true
+ currentVelocity=root.AssemblyLinearVelocity
+ flyAttachment=Instance.new("Attachment"); flyAttachment.Name="LocalFlyAttachment"; flyAttachment.Parent=root
+ flyVelocity=Instance.new("LinearVelocity"); flyVelocity.Name="LocalFlyVelocity"
+ flyVelocity.Attachment0=flyAttachment; flyVelocity.RelativeTo=Enum.ActuatorRelativeTo.World
+ flyVelocity.VelocityConstraintMode=Enum.VelocityConstraintMode.Vector
+ flyVelocity.ForceLimitsEnabled=true; flyVelocity.MaxForce=30000
+ flyVelocity.VectorVelocity=currentVelocity; flyVelocity.Parent=root
+ flyAlign=Instance.new("AlignOrientation"); flyAlign.Name="LocalFlyOrientation"
+ flyAlign.Attachment0=flyAttachment; flyAlign.Mode=Enum.OrientationAlignmentMode.OneAttachment
+ flyAlign.Responsiveness=8; flyAlign.MaxTorque=25000; flyAlign.Parent=root
+ humanoid.PlatformStand=true
+end
+local function nearestTarget()
+ local _,_,myRoot=character()
+ if not myRoot then return nil end
+ local best,bestDistance=nil,math.huge
+ for _,p in ipairs(Players:GetPlayers()) do
+  if p~=player then
+   local c=p.Character; local r=c and c:FindFirstChild("HumanoidRootPart")
+   local h=c and c:FindFirstChildOfClass("Humanoid")
+   if r and h and h.Health>0 then
+    local d=(r.Position-myRoot.Position).Magnitude
+    if d<bestDistance then best,bestDistance=p,d end
+   end
+  end
+ end
+ return best
+end
+local function toggleSpin()
+ spinEnabled=not spinEnabled
+ local _,humanoid=character()
+ if spinEnabled then
+  if humanoid then savedAutoRotate=humanoid.AutoRotate; humanoid.AutoRotate=false end
+  if spinConnection then spinConnection:Disconnect() end
+  spinConnection=RunService.RenderStepped:Connect(function(dt)
+   local currentCharacter=player.Character
+   local currentHumanoid=currentCharacter and currentCharacter:FindFirstChildOfClass("Humanoid")
+   local root=currentCharacter and currentCharacter:FindFirstChild("HumanoidRootPart")
+   if currentHumanoid then currentHumanoid.AutoRotate=false end
+   if root then
+    local rotation=root.CFrame-root.Position
+    root.CFrame=CFrame.new(root.Position)*rotation*CFrame.Angles(dt*115,dt*105,dt*125)
+   end
+  end)
+ else
+  if spinConnection then spinConnection:Disconnect(); spinConnection=nil end
+  if humanoid then
+   humanoid.AutoRotate=savedAutoRotate==nil and true or savedAutoRotate
+   humanoid:ChangeState(Enum.HumanoidStateType.GettingUp)
+  end
+  savedAutoRotate=nil
+ end
+end
+UIS.InputBegan:Connect(function(input,processed)
+ if processed or UIS:GetFocusedTextBox() then return end
+ if input.KeyCode==Enum.KeyCode.Z then
+  local _,_,root=character(); local hit=mouse.Hit
+  if root and hit then root.CFrame=CFrame.new(hit.Position+Vector3.new(0,3,0),hit.Position+Vector3.new(0,3,0)+root.CFrame.LookVector) end
+ elseif input.KeyCode==Enum.KeyCode.X then
+  local _,_,root=character()
+  if root then root.CFrame=root.CFrame+root.CFrame.LookVector*6 end
+ elseif input.KeyCode==Enum.KeyCode.C then
+  if flying then stopFly() else startFly() end
+ elseif input.KeyCode==Enum.KeyCode.F3 then
+  toggleSpin()
+ elseif input.KeyCode==Enum.KeyCode.V then
+  local hitPart=mouse.Target
+  local targetModel=hitPart and hitPart:FindFirstAncestorOfClass("Model")
+  while targetModel and not targetModel:FindFirstChildOfClass("Humanoid") do
+   targetModel=targetModel.Parent and targetModel.Parent:FindFirstAncestorOfClass("Model")
+  end
+  local char,_,root=character()
+  local targetRoot=targetModel and (
+   targetModel:FindFirstChild("HumanoidRootPart")
+   or targetModel.PrimaryPart
+   or targetModel:FindFirstChild("UpperTorso")
+   or targetModel:FindFirstChild("Torso")
+   or targetModel:FindFirstChildWhichIsA("BasePart",true)
+  )
+  if not hitPart then
+  elseif not targetModel then
+  elseif targetModel==char then
+  elseif root and targetRoot then
+   local destination=targetRoot.CFrame*CFrame.new(0,0,1)
+   char:PivotTo(destination)
+   root.AssemblyLinearVelocity=Vector3.zero
+   root.AssemblyAngularVelocity=Vector3.zero
+  else
+  end
+ elseif input.KeyCode==Enum.KeyCode.B then
+  local _,_,root=character()
+  if not root then return end
+  if not marker then
+   markerPosition=root.Position
+   marker=Instance.new("Part")
+   marker.Name=MARKER_NAME
+   marker.Size=Vector3.new(4,0.25,4)
+   marker.Anchored=true
+   marker.CanCollide=false
+   marker.CanTouch=false
+   marker.CanQuery=false
+   marker.Transparency=0.55
+   marker.Material=Enum.Material.Neon
+   marker.Color=Color3.fromRGB(255,35,45)
+   marker.CFrame=CFrame.new(markerPosition-Vector3.new(0,2.8,0))
+   marker.Parent=workspace
+  else
+   local destination=markerPosition
+   root.CFrame=CFrame.new(destination)
+   removeMarker()
+  end
+
+ end
+end)
+RunService.Heartbeat:Connect(function(dt)
+ if not flying or not flyVelocity or not flyVelocity.Parent then return end
+ local camera=workspace.CurrentCamera
+ if not camera then return end
+ local look=camera.CFrame.LookVector
+ local forward=Vector3.new(look.X,0,look.Z)
+ if forward.Magnitude>.001 then forward=forward.Unit else forward=Vector3.new(0,0,-1) end
+ local right=Vector3.new(-forward.Z,0,forward.X)
+ local direction=Vector3.zero
+ if UIS:IsKeyDown(Enum.KeyCode.W) then direction+=forward end
+ if UIS:IsKeyDown(Enum.KeyCode.S) then direction-=forward end
+ if UIS:IsKeyDown(Enum.KeyCode.D) then direction+=right end
+ if UIS:IsKeyDown(Enum.KeyCode.A) then direction-=right end
+ if UIS:IsKeyDown(Enum.KeyCode.Space) then direction+=Vector3.yAxis end
+ if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then direction-=Vector3.yAxis end
+ if direction.Magnitude>1 then direction=direction.Unit end
+ local targetVelocity=direction*32
+ local alpha=1-math.exp(-dt*3.5)
+ currentVelocity=currentVelocity:Lerp(targetVelocity,alpha)
+ flyVelocity.VectorVelocity=currentVelocity
+ local root=(player.Character and player.Character:FindFirstChild("HumanoidRootPart"))
+ if root then
+  local planar=Vector3.new(camera.CFrame.LookVector.X,0,camera.CFrame.LookVector.Z)
+  if planar.Magnitude>.01 then flyAlign.CFrame=CFrame.lookAt(Vector3.zero,planar.Unit) end
+ end
+end)
+player.CharacterAdded:Connect(function()
+ if flying then stopFly() end
+ removeMarker()
+end)
