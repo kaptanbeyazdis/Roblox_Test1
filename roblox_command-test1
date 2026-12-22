@@ -1,0 +1,3 @@
+return function()
+    print("GitHub'dan gelen fonksiyon çalıştı!")
+end
